@@ -1,3 +1,6 @@
+import { clinicHttp } from './clinic-http.js';
+import './directory-http.js';
+import './fiscal-http.js';
 import { randomUUID } from 'node:crypto';
 import express from 'express';
 import { z } from 'zod';
@@ -60,6 +63,7 @@ async function tick() {
 
 const app = express();
 app.disable('x-powered-by');
+app.use('/clinic',clinicHttp);
 app.use(express.json({ limit: '8kb' }));
 app.get('/health', (_req, res) => {
   res.json({
@@ -68,6 +72,8 @@ app.get('/health', (_req, res) => {
     mariaConfigured: Boolean(cloudflare || config.OPENAI_API_KEY),
     mariaProvider: config.MARIA_PROVIDER,
     mariaClinicActivation: true,
+    whatsappDirectory: true,
+    nfseNational: true,
   });
 });
 app.use('/gmail', (req, res, next) => {

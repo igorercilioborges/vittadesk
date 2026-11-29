@@ -74,16 +74,17 @@ export async function mariaScopeForClinic(clinic: string) {
   return clinicRow ? mariaScope(clinic, clinicRow.settings) : null;
 }
 
-export function encrypt(value: string) {
+export function encrypt(value: string, context?: string) {
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', config.SESSION_ENCRYPTION_KEY, iv);
+  if (context) cipher.setAAD(Buffer.from(context));
   return {
     iv: iv.toString('base64'),
     data: Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]).toString('base64'),
     tag: cipher.getAuthTag().toString('base64'),
   };
 }
-export function decrypt(value: ReturnType<typeof encrypt>) {
+export function decrypt(value: ReturnType<typeof encrypt>, context?: string) {
   const cipher = createDecipheriv(
     'aes-256-gcm',
     config.SESSION_ENCRYPTION_KEY,

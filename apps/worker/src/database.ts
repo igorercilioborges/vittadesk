@@ -24,9 +24,31 @@ export type Slot = {
   end_time: string;
 };
 
+export type FiscalProfile = Scoped & {
+  legal_name:string; cnpj:string; partner_name:string; municipality:string; municipal_registration:string;
+  tax_regime:'mei'|'simples'|'lucro_presumido'|'lucro_real'|'outro'; dps_series:string; simples_calculation:string|null;
+};
+export type FiscalService = Scoped & {
+  id:string; name:string; description:string; national_code:string; municipal_code:string; nbs_code:string; default_price:number;
+};
+export type FiscalDocument = Scoped & {
+  id:string; request_id:string; environment:'homologacao'|'producao'; issuer_cnpj:string;
+  status:'processing'|'authorized'|'rejected'|'uncertain'; dps_id:string; dps_number:number;
+  recipient_name:string; total:number; access_key:string|null; nfse_xml:string|null; response_detail:string|null;
+};
+export type WhatsAppContact = Scoped & {
+  id:string; account_phone:string; jid:string; phone:string|null; saved_name:string|null; display_name:string|null;
+  photo_url:string|null; photo_checked_at:string|null;
+};
+
 export type Database = {
   public: {
     Tables: {
+      whatsapp_contacts: Table<WhatsAppContact>;
+      clinic_fiscal_profiles: Table<FiscalProfile>;
+      clinic_fiscal_certificates: Table<Scoped & { cnpj:string; expires_at:string; fingerprint:string; credential:Encrypted }>;
+      fiscal_services: Table<FiscalService>;
+      nfse_documents: Table<FiscalDocument>;
       clinics: Table<{ id: string; name: string; settings: Settings }>;
       clinic_members: Table<Scoped & { user_id: string; role: string }>;
       professionals: Table<Scoped & { id: string; name: string; specialty: string; active: boolean }>;
@@ -96,6 +118,11 @@ export type Database = {
     };
     Views: Record<never, never>;
     Functions: {
+      sync_whatsapp_contacts: Procedure<{ p_clinic:string; p_phone:string; p_contacts:unknown[] }, undefined>;
+      claim_nfse: Procedure<
+        {p_clinic:string;p_request:string;p_environment:string;p_cnpj:string;p_municipality:string;p_series:string;p_recipient:string;p_total:number},
+        {document_id:string;number:number;identifier:string;created:boolean}[]
+      >;
       claim_worker: Procedure<{ p_owner: string }, boolean>;
       maria_pending_chats: Procedure<
         { p_pilot_clinic: string | null; p_pilot_phone: string | null; p_pilot_since: string | null },

@@ -16,6 +16,8 @@ import {
   MessageCircle,
   Plug,
   Sparkles,
+  ReceiptText,
+  Settings,
   WalletCards,
   X,
 } from 'lucide-react';
@@ -27,6 +29,7 @@ import { PasswordRecovery } from './password-recovery';
 import { Agenda, AppointmentForm } from './agenda';
 import { Finance, Patients } from './records';
 import { Agents, ChatDesk, Connections } from './operations';
+import { FiscalServices, FiscalSettings } from './fiscal';
 import { demoClinic, demoData } from '@/lib/demo';
 import {
   type Appointment,
@@ -46,6 +49,8 @@ const navigation = [
   { id: 'chat', label: 'Atendimento', icon: MessageCircle },
   { id: 'agents', label: 'Agentes', icon: Sparkles },
   { id: 'connections', label: 'Ferramentas & Conexões', icon: Plug },
+  { id:'services', label:'Serviços', icon:ReceiptText },
+  { id:'settings', label:'Configurações', icon:Settings },
 ] as const;
 type Screen = (typeof navigation)[number]['id'];
 const recoverySessionKey = 'vittadesk-password-recovery';
@@ -573,11 +578,13 @@ export function Workspace() {
                 <Patients data={scoped} write={write} canWrite={canWrite} timezone={timezone} />
               )}
               {screen === 'chat' && (
-                <ChatDesk data={scoped} write={write} canWrite={canWrite} timezone={timezone} />
+                <ChatDesk key={clinic.id} clinicId={clinic.id} data={scoped} write={write} canWrite={canWrite} timezone={timezone} />
               )}
               {screen === 'agents' && (
                 <Agents key={clinic.id} data={scoped} clinic={clinic} write={write} canManage={canManage} />
               )}
+              {screen === 'services' && <FiscalServices key={clinic.id} clinic={clinic} canManage={canManage} />}
+              {screen === 'settings' && <FiscalSettings key={clinic.id} clinic={clinic} canManage={canManage} />}
               {screen === 'connections' && (
                 <Connections
                   data={scoped}

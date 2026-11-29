@@ -9,6 +9,8 @@ import {
   Headphones,
   Mail,
   MessageCircle,
+  MessageSquarePlus,
+  Search,
   Pause,
   Play,
   ScanLine,
@@ -17,23 +19,47 @@ import {
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { Button } from '@/components/ui/button';
-import { type Clinic, type Data, nameInitials, statusLabels } from '@/lib/model';
+import { type Clinic, type Data, type Chat, nameInitials, statusLabels } from '@/lib/model';
 import { supabase } from '@/lib/supabase';
+import { clinicRequest } from '@/lib/clinic-worker';
 import type { Write } from './workspace';
 import { field, Heading, Modal } from './forms';
 
+type DirectoryContact = {id:string;jid:string;phone:string|null;saved_name:string|null;display_name:string|null;photo_url:string|null;photo_checked_at:string|null};
+const normalizedSearch=(value:string)=>value.normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('pt-BR').trim();
+function ContactPhoto({name,url}:{name:string;url?:string|null}) {
+  const [failed,setFailed]=useState('');
+  return <span className="avatar chat-avatar">
+    {url && url!==failed ? (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img src={url} alt="" referrerPolicy="no-referrer" loading="lazy" onError={()=>setFailed(url)}/>
+    ):nameInitials(name)}
+  </span>;
+}
+
 export function ChatDesk({
+  clinicId,
   data,
   write,
   canWrite,
   timezone,
 }: {
+  clinicId: string;
   data: Data;
   write: Write;
   canWrite: boolean;
   timezone: string;
 }) {
   const [selected, setSelected] = useState('');
+  const [showContacts,setShowContacts] = useState(false);
+  const [directory,setDirectory] = useState<{account:string; contacts:DirectoryContact[]}>({account:'',contacts:[]});
+  const [syncing,setSyncing] = useState(false);
+  const [contactSearch,setContactSearch] = useState('');
+  const [chatSearch,setChatSearch] = useState('');
+  const [contactLimit,setContactLimit] = useState(24);
+  const [activeContact,setActiveContact] = useState('');
+  const [openedChat,setOpenedChat] = useState<Chat|null>(null);
+  const pendingPhotos=useRef(new Set<string>());
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -55,10 +81,84 @@ export function ChatDesk({
       document.removeEventListener('visibilitychange', wake);
     };
   }, [whatsappEnabled]);
-  const chats = data.conversations.slice().sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-  const chat = chats.find((row) => row.id === selected) ?? chats[0];
+  const session=data.whatsapp_sessions[0];
+  const account=session?.phone_number;
+  const contacts=directory.account===account ? directory.contacts : [];
+  useEffect(()=>{
+    const client=supabase;
+    if (!client || !account || !canWrite) return;
+    let active=true;
+    async function loadContacts() {
+      const results:DirectoryContact[]=[];
+      setSyncing(true);
+      try {
+        for (let offset=0;;offset+=500) {
+          const {data,error}=await client!.from('whatsapp_contacts')
+            .select('id,jid,phone,saved_name,display_name,photo_url,photo_checked_at')
+            .eq('clinic_id',clinicId).eq('account_phone',account).order('id').range(offset,offset+499);
+          if (!active) return;
+          if (error) throw new Error(error.message);
+          results.push(...data);
+          if (data.length<500) break;
+        }
+        setDirectory({account:account!,contacts:results});
+      } catch (issue) {
+        if(active)setError((issue as Error).message);
+      } finally { if(active)setSyncing(false); }
+    }
+    void loadContacts();
+    return ()=>{active=false;};
+  },[clinicId,account,canWrite,showContacts]);
+  const contactsByJid=new Map(contacts.map(contact=>[contact.jid,contact]));
+  const contactsByPhone=new Map(contacts.filter(contact=>contact.phone).map(contact=>[contact.phone,contact]));
+  const contactFor=(row:Chat)=>contactsByJid.get(row.remote_jid) ?? contactsByPhone.get(row.phone);
+  const patientsById=new Map(data.patients.map(patient=>[patient.id,patient]));
+  const chatName=(row:Chat)=>contactFor(row)?.saved_name ||
+    (row.patient_id ? patientsById.get(row.patient_id)?.full_name : '') || contactFor(row)?.display_name ||
+    row.phone || 'Contato do WhatsApp';
+  const chats = [...data.conversations];
+  if (openedChat && !chats.some(item=>item.id===openedChat.id)) chats.push(openedChat);
+  chats.sort((a,b)=>b.updated_at.localeCompare(a.updated_at));
+  const chat = chats.find(row=>row.id===selected) ?? chats[0];
+  const chatsVisible = chats.filter(row=>normalizedSearch(chatName(row)+' '+(row.phone??'')).includes(normalizedSearch(chatSearch)));
+  const saved = showContacts ? contacts.filter(contact=>contact.saved_name &&
+    normalizedSearch(contact.saved_name+' '+(contact.phone??'')).includes(normalizedSearch(contactSearch)))
+    .sort((a,b)=>a.saved_name!.localeCompare(b.saved_name!,'pt-BR')) : [];
+  const suggested = saved.slice(0,contactLimit);
+  const requestedPhotos = [...new Set([
+    ...(chat?[contactFor(chat)?.id]:[]),
+    ...suggested.slice(0,20).map(item=>item.id),
+    ...chatsVisible.slice(0,16).map(item=>contactFor(item)?.id),
+  ].filter((id):id is string=>Boolean(id)))].slice(0,32).join(',');
+  useEffect(()=>{
+    if (!canWrite || session?.status!=='connected' || !requestedPhotos) return;
+    const cache=pendingPhotos.current;
+    const ids=requestedPhotos.split(',').filter(id=>!cache.has(id));
+    if (!ids.length) return;
+    ids.forEach(id=>cache.add(id));
+    void clinicRequest<{id:string;photo_url:string|null}[]>('/whatsapp/photos',{clinicId,contacts:ids})
+      .then(result=>{
+        const urls=new Map(result.map(row=>[row.id,row.photo_url]));
+        setDirectory(current=>current.account!==account ? current : {...current,contacts:current.contacts.map(item=>
+          urls.has(item.id)?{...item,photo_url:urls.get(item.id)??null}:item)});
+        ids.filter(id=>!urls.has(id)).forEach(id=>cache.delete(id));
+      }).catch(()=>ids.forEach(id=>cache.delete(id)));
+  },[requestedPhotos,clinicId,canWrite,account,session?.status]);
   const patient = data.patients.find((row) => row.id === chat?.patient_id);
-  const title = patient?.full_name || chat?.phone || 'Contato do WhatsApp';
+  const title = chat ? chatName(chat) : 'Contato do WhatsApp';
+  const latestByChat = new Map<string,Data['messages'][number]>();
+  for (const entry of data.messages) {
+    const current=latestByChat.get(entry.conversation_id);
+    if (!current || current.created_at<entry.created_at) latestByChat.set(entry.conversation_id,entry);
+  }
+  async function openContact(contact:DirectoryContact) {
+    setError('');setActiveContact(contact.id);
+    try {
+      const result=await clinicRequest<Chat>('/whatsapp/open',{clinicId,contactId:contact.id});
+      setOpenedChat(result);setSelected(result.id);setMessage('');setShowContacts(false);
+    } catch (issue) {setError((issue as Error).message);}
+    finally {setActiveContact('');}
+  }
   const messages = data.messages
     .filter((row) => row.conversation_id === chat?.id)
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
@@ -91,40 +191,32 @@ export function ChatDesk({
       />
       <section className="card chat-grid">
         <aside className="chat-list">
-          <h2>Conversas</h2>
-          {chats.length ? (
-            chats.map((row) => {
-              const name =
-                data.patients.find((item) => item.id === row.patient_id)?.full_name ||
-                row.phone ||
-                'Contato do WhatsApp';
-              return (
-                <button
-                  className={chat.id === row.id ? 'selected' : ''}
-                  key={row.id}
-                  onClick={() => {
-                    setSelected(row.id);
-                    setMessage('');
-                    setError('');
-                  }}
-                >
-                  <span className="avatar">{nameInitials(name)}</span>
-                  <span>
-                    <strong>{name}</strong>
-                    <small>{row.is_bot_paused ? 'Atendimento humano' : 'Maria disponível'}</small>
-                  </span>
-                </button>
-              );
-            })
-          ) : (
-            <p className="empty">Nenhuma conversa.</p>
-          )}
+          <div className="chat-list-heading">
+            <h2>Conversas</h2>
+            {canWrite && supabase && <Button size="icon" aria-label="Nova conversa" title="Nova conversa"
+              onClick={()=>{setContactSearch('');setContactLimit(24);setError('');setShowContacts(true);}}><MessageSquarePlus size={18}/></Button>}
+          </div>
+          <label className="chat-search"><Search size={16}/><input aria-label="Buscar conversas" placeholder="Buscar conversas" value={chatSearch}
+            onChange={event=>setChatSearch(event.target.value)}/></label>
+          {chatsVisible.length ? chatsVisible.map(row=>{
+            const name=chatName(row);
+            const last=latestByChat.get(row.id);
+            return <button className={chat?.id===row.id?'selected':''} key={row.id}
+              onClick={()=>{setSelected(row.id);setMessage('');setError('');}}>
+              <ContactPhoto name={name} url={contactFor(row)?.photo_url}/>
+              <span className="chat-list-copy"><strong>{name}</strong><small>{last?.body || 'Conversa iniciada'}</small></span>
+              {last&&<time>{format(new TZDate(last.created_at,timezone),'HH:mm')}</time>}
+            </button>;
+          }) : <p className="empty">{chats.length?'Nenhuma conversa encontrada.':'Nenhuma conversa.'}</p>}
         </aside>
         <div className="chat-main">
           {chat ? (
             <>
               <header>
-                <strong>{title}</strong>
+                <div className="chat-header-contact">
+                  <ContactPhoto name={title} url={contactFor(chat)?.photo_url}/>
+                  <div><strong>{title}</strong><small>{chat.is_bot_paused?'Atendimento humano':'Maria disponível'}</small></div>
+                </div>
                 {canWrite && (
                   <Button
                     onClick={async () => {
@@ -216,6 +308,20 @@ export function ChatDesk({
           ))}
         </aside>
       </section>
+      {showContacts && <Modal title="Nova conversa" close={()=>setShowContacts(false)}>
+        <label className="chat-search"><Search size={17}/><input value={contactSearch} aria-label="Buscar contatos do WhatsApp" placeholder="Nome ou telefone"
+          onChange={event=>{setContactSearch(event.target.value);setContactLimit(24);}}/></label>
+        {error && <p className="notice" role="alert">{error}</p>}
+        {suggested.length ? <div className="directory-list">
+          {suggested.map(contact=><button type="button" key={contact.id} disabled={Boolean(activeContact)} onClick={()=>void openContact(contact)}>
+            <ContactPhoto name={contact.saved_name!} url={contact.photo_url}/>
+            <span><strong>{contact.saved_name}</strong><small>{activeContact===contact.id?'Abrindo…':contact.phone ? '+'+contact.phone : 'WhatsApp'}</small></span>
+          </button>)}
+          {saved.length>suggested.length&&<Button onClick={()=>setContactLimit(limit=>limit+24)}>Mostrar mais</Button>}
+        </div> : <p className="empty">{syncing?'Carregando contatos…':account
+          ? (contactSearch?'Nenhum contato encontrado.':'A sessão ainda não disponibilizou contatos salvos.')
+          : 'Vincule a conta em Ferramentas & Conexões.'}</p>}
+      </Modal>}
     </>
   );
 }

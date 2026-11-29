@@ -76,3 +76,10 @@ select cron.schedule('vittadesk-appointment-reminders', '* * * * *',
 ## Organização das entregas
 
 Para revisar separadamente, agrupe alterações futuras por `supabase/migrations`, `apps/web` e `apps/worker`. Alterações de contrato entre o banco e os aplicativos devem passar juntas pelo ambiente de validação.
+
+## Agenda do WhatsApp e NFS-e Nacional
+
+- Em **Atendimento → Nova conversa**, busque os contatos salvos que o WhatsApp sincronizou com o dispositivo vinculado. A lista é da conta ativa da clínica. Quando o WhatsApp disponibiliza a foto, ela aparece no lugar das iniciais. A abertura da conversa deixa o envio da primeira mensagem para a equipe.
+- Em **Configurações**, registre os dados do emitente, a série da DPS reservada ao VittaDesk e um certificado digital A1 (`.pfx` ou `.p12`) do mesmo CNPJ. A chave e a senha ficam criptografadas no Supabase. Preserve a chave de criptografia do worker entre deploys.
+- Em **Serviços**, cadastre o código de tributação nacional e, quando aplicável, o código municipal, a NBS e os valores indicados para a clínica. O formulário inicial atende operações nacionais tributáveis sem regime especial. Faça a primeira validação em **Homologação**, com um emitente habilitado na SEFIN Nacional.
+- A emissão consulta a API da SEFIN Nacional por TLS mútuo, assina a DPS 1.01 e oferece a situação, a chave de acesso e o XML autorizado. Em caso de retorno inconclusivo, consulte a DPS registrada antes de criar outro envio.

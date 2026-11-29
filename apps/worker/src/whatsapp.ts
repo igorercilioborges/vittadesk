@@ -1,3 +1,4 @@
+import { saveDirectory, socketPhone } from './directory.js';
 import makeWASocket, {
   BufferJSON,
   DisconnectReason,
@@ -133,6 +134,9 @@ async function receive(clinic: string, socket: WASocket, message: WAMessage) {
       .select('id')
       .single(),
   );
+  const account = socketPhone(socket);
+  if (account) void saveDirectory(clinic, account, [{ id:jid, phoneNumber:rawPhone ?? undefined, notify:message.pushName ?? undefined }])
+    .catch((issue) => safeLog('Sincronizar contato', issue));
   result(
     await db.from('messages').upsert(
       {
@@ -161,6 +165,15 @@ async function connect(clinic: string) {
   const instance = { socket, ready: false };
   instances.set(clinic, instance);
   let updates = Promise.resolve();
+  const syncContacts = (contacts: Parameters<typeof saveDirectory>[2]) => {
+    const account = socketPhone(socket);
+    if (account && instances.get(clinic) === instance)
+      void saveDirectory(clinic, account, contacts).catch((issue) => safeLog('Sincronizar agenda WhatsApp', issue));
+  };
+  socket.ev.on('contacts.upsert', syncContacts);
+  socket.ev.on('contacts.update', syncContacts);
+  socket.ev.on('messaging-history.set', ({ contacts }) => syncContacts(contacts));
+
   socket.ev.on('creds.update', () => {
     if (instances.get(clinic) === instance)
       void persist().catch((issue) => safeLog('Credenciais WhatsApp', issue));

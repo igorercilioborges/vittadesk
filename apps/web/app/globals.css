@@ -1213,3 +1213,39 @@ input[type='checkbox'] {
   color: #065f46;
   background: #ecfdf5;
 }
+
+.chat-list-heading, .chat-header-contact {
+  display:flex; align-items:center; gap:10px;
+}
+.chat-list-heading { justify-content:space-between; padding:0 10px 6px; }
+.chat-list-heading h2 { margin:0; }
+.chat-list .chat-list-heading button { width:auto; padding:0; }
+.chat-search {
+  margin:6px 8px 12px; display:flex; gap:8px; align-items:center;
+  border:1px solid #d7e4f3; border-radius:10px; padding:4px 10px;
+  background:#f6f9fe;
+}
+.chat-search input { border:0; background:transparent; min-width:0; width:100%; }
+.chat-search svg { flex:none; color:#527192; }
+.chat-avatar { flex:none; display:inline-grid; place-items:center; overflow:hidden; }
+.chat-avatar img { width:100%; height:100%; object-fit:cover; display:block; }
+.chat-list-copy { flex:1; min-width:0; }
+.chat-list-copy strong, .chat-list-copy small { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.chat-list time, .chat-header-contact small { font-size:11px; color:#56708d; }
+.chat-header-contact small { display:block; }
+.directory-list { display:grid; gap:4px; max-height:min(50vh,380px); overflow:auto; }
+.directory-list > button {
+  display:flex; align-items:center; gap:12px; padding:9px;
+  background:transparent; border:0; border-radius:8px; color:inherit; text-align:left; cursor:pointer;
+}
+.directory-list > button:hover { background:#edf5ff; }
+.directory-list strong, .directory-list small { display:block; }
+.directory-list small { color:#56708d; }
+.fiscal-list { margin-bottom:15px; }
+.fiscal-table-wrap { overflow:auto; }
+.fiscal-list table { width:100%; border-collapse:collapse; text-align:left; }
+.fiscal-list th, .fiscal-list td { padding:10px 9px; border-bottom:1px solid #e5ecf4; vertical-align:top; }
+.fiscal-list td small { display:block; color:var(--muted); overflow-wrap:anywhere; max-width:280px; }
+.fiscal-details { display:grid; gap:8px; margin:12px 0; }
+.fiscal-details dt { color:var(--muted); font-size:12px; }
+.fiscal-details dd { margin:0; font-weight:600; }
