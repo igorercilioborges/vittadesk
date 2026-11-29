@@ -83,3 +83,9 @@ Para revisar separadamente, agrupe alterações futuras por `supabase/migrations
 - Em **Configurações**, registre os dados do emitente, a série da DPS reservada ao VittaDesk e um certificado digital A1 (`.pfx` ou `.p12`) do mesmo CNPJ. A chave e a senha ficam criptografadas no Supabase. Preserve a chave de criptografia do worker entre deploys.
 - Em **Serviços**, cadastre o código de tributação nacional e, quando aplicável, o código municipal, a NBS e os valores indicados para a clínica. O formulário inicial atende operações nacionais tributáveis sem regime especial. Faça a primeira validação em **Homologação**, com um emitente habilitado na SEFIN Nacional.
 - A emissão consulta a API da SEFIN Nacional por TLS mútuo, assina a DPS 1.01 e oferece a situação, a chave de acesso e o XML autorizado. Em caso de retorno inconclusivo, consulte a DPS registrada antes de criar outro envio.
+
+## CRM & Financeiro
+
+- Registre cobranças avulsas ou vincule-as à agenda. O sistema divide o valor líquido em até 24 parcelas mensais e distribui os centavos restantes pelas primeiras parcelas. Pagamentos parciais, descontos e estornos aparecem no saldo a receber.
+- Administradores e gestores podem ativar a geração ao concluir atendimento particular em **Regras de cobrança**. A regra cobre novos atendimentos concluídos sem pagamento legado. Para consultas antigas, a equipe pode lançar cobranças pendentes manualmente, sem gerar movimentos de caixa retroativos por inferência.
+- Em **Caixa diário**, confira os valores por meio de pagamento e registre despesas. O fechamento do dia congela seus lançamentos. Estornos posteriores são lançados em uma data ainda aberta, preservando o histórico.

@@ -27,7 +27,8 @@ import { Brand } from './brand';
 import { Licenses } from './licenses';
 import { PasswordRecovery } from './password-recovery';
 import { Agenda, AppointmentForm } from './agenda';
-import { Finance, Patients } from './records';
+import { Patients } from './records';
+import { FinanceWorkspace } from './finance';
 import { Agents, ChatDesk, Connections } from './operations';
 import { FiscalServices, FiscalSettings } from './fiscal';
 import { demoClinic, demoData } from '@/lib/demo';
@@ -573,7 +574,7 @@ export function Workspace() {
               {screen === 'agenda' && (
                 <Agenda data={scoped} timezone={timezone} canWrite={canWrite} open={openAppointment} />
               )}
-              {screen === 'finance' && <Finance data={scoped} write={write} canManage={canManage} />}
+              {screen === 'finance' && <FinanceWorkspace key={clinic.id} clinic={clinic} data={scoped} write={write} canManage={canManage} canWrite={canWrite} />}
               {screen === 'patients' && (
                 <Patients data={scoped} write={write} canWrite={canWrite} timezone={timezone} />
               )}

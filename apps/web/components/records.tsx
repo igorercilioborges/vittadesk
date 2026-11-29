@@ -18,7 +18,7 @@ import type { Write } from './workspace';
 import { field, Heading, Modal } from './forms';
 import { isFuture, sum } from './dashboard';
 
-export function Finance({ data, write, canManage }: { data: Data; write: Write; canManage: boolean }) {
+export function FinanceCatalog({ data, write, canManage }: { data: Data; write: Write; canManage: boolean }) {
   const [tag, setTag] = useState<Tag | 'new' | null>(null);
   const [professional, setProfessional] = useState<Professional | 'new' | null>(null);
   const [axis, setAxis] = useState<'patients' | 'appointment_tags' | 'professionals'>('appointment_tags');
@@ -40,7 +40,6 @@ export function Finance({ data, write, canManage }: { data: Data; write: Write; 
   const currentProfessional = professional === 'new' ? null : professional;
   return (
     <>
-      <Heading title="CRM & Financeiro" description="Gerencie valores e compare receitas por atendimento." />
       <div className="stack">
         <section className="card record-panel">
           <div className="section-line">

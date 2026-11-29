@@ -225,7 +225,6 @@ export function AppointmentForm({
                 end_time: ends.toISOString(),
                 price: Number(field(fields, 'price')),
                 status: field(fields, 'status'),
-                payment_status: field(fields, 'payment_status'),
               };
               if (
                 ['scheduled', 'confirmed', 'completed'].includes(values.status) &&
@@ -356,17 +355,10 @@ export function AppointmentForm({
             ))}
           </select>
         </label>
-        <label>
-          Pagamento
-          <select
-            aria-label="Pagamento"
-            name="payment_status"
-            defaultValue={existing?.payment_status ?? 'pending'}
-          >
-            <option value="pending">Pendente</option>
-            <option value="paid">Pago</option>
-          </select>
-        </label>
+        {existing && <div className="wide agenda-finance-note">
+          {existing.payment_status==='paid' && <span>Pagamento marcado no histórico da agenda. </span>}
+          <a href="#finance" onClick={close}>Abrir CRM &amp; Financeiro</a>
+        </div>}
       </fieldset>
     </Modal>
   );

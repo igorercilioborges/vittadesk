@@ -8,6 +8,7 @@ export type Settings = {
   maria_enabled?: boolean;
   maria_booking_tag_id?: string;
   appointment_reminders_enabled?: boolean;
+  finance_auto_charge?: boolean;
   hours?: Record<string, [string, string]>;
 };
 export type Clinic = { id: string; name: string; settings: Settings };
