@@ -1,16 +1,18 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
-import { AlertCircle, Banknote, CalendarCheck, ChevronLeft, ChevronRight, CirclePlus, Settings2, WalletCards } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { AlertCircle, Banknote, CalendarCheck, CirclePlus, Settings2, WalletCards } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { money, type Clinic, type Data } from '@/lib/model';
+import type { Clinic, Data } from '@/lib/model';
+import { asInput, brl, dateLabel, financeRpc, methodLabel, pageSize, paymentMethods, toCents, type FinanceFilter } from '@/lib/finance';
 import { supabase } from '@/lib/supabase';
 import { field, Heading, Modal } from './forms';
 import { FinanceCatalog } from './records';
+import { Kpi, Pagination } from './finance-ui';
+import { CashForecast, Payables } from './finance-payables';
 import type { Write } from './workspace';
 
-type Filter = 'open'|'overdue'|'paid'|'all';
-type Tab = 'receivables'|'cash'|'catalog';
+type Tab = 'receivables'|'payables'|'cash'|'catalog';
 type Mutation = 'charge'|'payment'|'refund'|'expense'|'close'|'cancel';
 type Installment = {
   id:string; charge_id:string; installment:number; parts:number; title:string; patient_name:string;
@@ -19,6 +21,7 @@ type Installment = {
 type Movement = {
   id:string; kind:'payment'|'refund'|'expense'; method:string; amount_cents:number; refundable_cents:number;
   operator_name:string; description:string; charge_title:string|null; patient_name:string|null;
+  payable_id:string|null; payable_title:string|null; supplier:string|null;
 };
 type Summary = {
   today:string; open_cents:number; overdue_cents:number; received_cents:number; refund_cents:number;
@@ -28,49 +31,22 @@ type Summary = {
 type Dialog = {kind:'preferences'} | {kind:'charge'|'expense'|'close'} |
   {kind:'payment'|'cancel';item:Installment} | {kind:'refund';item:Movement};
 
-const pageSize=20;
-const paymentMethods = {
-  pix:'Pix',cash:'Dinheiro',credit_card:'Cartão de crédito',debit_card:'Cartão de débito',
-  transfer:'Transferência',boleto:'Boleto',other:'Outro',
-};
 const movementLabels={payment:'Pagamento',refund:'Estorno',expense:'Despesa'};
-const decimalAmount = new Intl.NumberFormat('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:false});
-const brl = (cents:number) => money.format(cents/100);
-const asInput = (cents:number) => decimalAmount.format(cents/100);
-const dateLabel = (value:string) => value.split('-').reverse().join('/');
 const appointmentTime = (value:string,timezone:string) => new Intl.DateTimeFormat('pt-BR',{
   dateStyle:'short',timeStyle:'short',timeZone:timezone,
 }).format(new Date(value));
-
-function toCents(input:string, allowNegative=false) {
-  const source=input.trim();
-  const grouped=/^-?\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(source);
-  const ungrouped=grouped ? source.replaceAll('.','') : source;
-  const formatted=ungrouped.replace(',','.');
-  if (!/^-?\d{1,10}(\.\d{1,2})?$/.test(formatted) || (!allowNegative && formatted.startsWith('-')))
-    throw new Error('Informe um valor em reais com até duas casas decimais.');
-  const [whole, cents=''] = formatted.replace(/^-/,'').split('.');
-  return (Number(whole)*100+Number(cents.padEnd(2,'0')))*(formatted.startsWith('-')?-1:1);
-}
-const methodLabel=(method:string)=> paymentMethods[method as keyof typeof paymentMethods] ?? method;
-
-async function rpc<T>(name:string,args:Record<string,unknown>) {
-  if (!supabase) throw new Error('Conecte o Supabase para usar o financeiro.');
-  const result=await supabase.rpc(name,args);
-  if (result.error) throw new Error(result.error.message);
-  return result.data as T;
-}
 
 export function FinanceWorkspace({clinic,data,write,canManage,canWrite}:{
   clinic:Clinic;data:Data;write:Write;canManage:boolean;canWrite:boolean;
 }) {
   const timezone=clinic.settings.timezone || 'America/Sao_Paulo';
   const [tab,setTab]=useState<Tab>(canWrite&&supabase?'receivables':'catalog');
-  const [filter,setFilter]=useState<Filter>('open');
+  const [filter,setFilter]=useState<FinanceFilter>('open');
   const [search,setSearch]=useState('');
   const [receivablesPage,setReceivablesPage]=useState(0);
   const [cashPage,setCashPage]=useState(0);
-  const [day,setDay]=useState(()=>new Intl.DateTimeFormat('en-CA',{dateStyle:'short',timeZone:timezone}).format(new Date()));
+  const localToday=new Intl.DateTimeFormat('en-CA',{dateStyle:'short',timeZone:timezone}).format(new Date());
+  const [day,setDay]=useState(localToday);
   const [dialog,setDialog]=useState<Dialog|null>(null);
   const [summary,setSummary]=useState<Summary|null>(null);
   const [installments,setInstallments]=useState<Installment[]>([]);
@@ -84,22 +60,22 @@ export function FinanceWorkspace({clinic,data,write,canManage,canWrite}:{
     let timer:ReturnType<typeof setTimeout>;
     const reload=()=>{clearTimeout(timer);timer=setTimeout(()=>setVersion(x=>x+1),140);};
     const channel=supabase.channel('finance:'+clinic.id);
-    for (const table of ['finance_installments','finance_movements','finance_closings','finance_charges'])
+    for (const table of ['finance_installments','finance_movements','finance_closings','finance_charges','finance_payables'])
       channel.on('postgres_changes',{event:'*',schema:'public',table,filter:'clinic_id=eq.'+clinic.id},reload);
     channel.subscribe();
     return ()=>{clearTimeout(timer);void supabase?.removeChannel(channel);};
   },[clinic.id,canWrite]);
 
   useEffect(()=>{
-    if (!supabase||!canWrite||tab==='catalog') return;
+    if (!supabase||!canWrite||(tab!=='receivables'&&tab!=='cash')) return;
     let current=true;
     setPending(true);
     setError('');
     const timer=setTimeout(()=>{
-      const overview=rpc<Summary>('finance_summary',{p_clinic:clinic.id,p_day:day});
+      const overview=financeRpc<Summary>('finance_summary',{p_clinic:clinic.id,p_day:day});
       const list=tab==='receivables'
-        ? rpc<Installment[]>('finance_list_installments',{p_clinic:clinic.id,p_filter:filter,p_search:search.trim(),p_offset:receivablesPage*pageSize})
-        : rpc<Movement[]>('finance_day_movements',{p_clinic:clinic.id,p_day:day,p_offset:cashPage*pageSize});
+        ? financeRpc<Installment[]>('finance_list_installments',{p_clinic:clinic.id,p_filter:filter,p_search:search.trim(),p_offset:receivablesPage*pageSize})
+        : financeRpc<Movement[]>('finance_day_movements',{p_clinic:clinic.id,p_day:day,p_offset:cashPage*pageSize});
       void Promise.all([overview,list]).then(([totals,rows])=>{
         if (!current) return;
         setSummary(totals);
@@ -111,26 +87,28 @@ export function FinanceWorkspace({clinic,data,write,canManage,canWrite}:{
   },[clinic.id,day,filter,search,receivablesPage,cashPage,tab,version,canWrite]);
 
   async function mutate(operation:Mutation,requestId:string,body:object) {
-    await rpc('finance_mutate',{p_clinic:clinic.id,p_operation:operation,p_request:requestId,p_data:body});
+    await financeRpc('finance_mutate',{p_clinic:clinic.id,p_operation:operation,p_request:requestId,p_data:body});
     setVersion(x=>x+1);
   }
-  const today=summary?.today??day;
+  const today=summary?.today??localToday;
+  const cashUnavailable=pending||day>today||!summary||Boolean(summary.closing);
   return <>
-    <Heading title="CRM & Financeiro" description="Acompanhe recebimentos, parcelas em aberto e o caixa da clínica.">
+    <Heading title="CRM & Financeiro" description="Acompanhe cobranças, contas a pagar e o caixa da clínica.">
       {canWrite&&supabase&&<div className="toolbar-group">
         {canManage&&<Button onClick={()=>setDialog({kind:'preferences'})}><Settings2 size={16}/>Regras de cobrança</Button>}
-        <Button variant="default" onClick={()=>setDialog({kind:'charge'})}><CirclePlus size={16}/>Nova cobrança</Button>
+        {tab!=='payables'&&<Button variant="default" onClick={()=>setDialog({kind:'charge'})}><CirclePlus size={16}/>Nova cobrança</Button>}
       </div>}
     </Heading>
     <nav className="finance-tabs" aria-label="Seções financeiras">
       {canWrite&&supabase&&<>
         <Button aria-current={tab==='receivables'?'page':undefined} variant={tab==='receivables'?'default':'outline'} onClick={()=>setTab('receivables')}>Contas a receber</Button>
+        <Button aria-current={tab==='payables'?'page':undefined} variant={tab==='payables'?'default':'outline'} onClick={()=>setTab('payables')}>Contas a pagar</Button>
         <Button aria-current={tab==='cash'?'page':undefined} variant={tab==='cash'?'default':'outline'} onClick={()=>setTab('cash')}>Caixa diário</Button>
       </>}
       <Button aria-current={tab==='catalog'?'page':undefined} variant={tab==='catalog'?'default':'outline'} onClick={()=>setTab('catalog')}>Agenda e valores</Button>
     </nav>
     {tab==='catalog'&&<FinanceCatalog data={data} write={write} canManage={canManage}/>}
-    {error&&tab!=='catalog'&&<p className="notice" role="alert">{error}</p>}
+    {error&&(tab==='receivables'||tab==='cash')&&<p className="notice" role="alert">{error}</p>}
     {tab==='receivables'&&<>
       <div className="finance-kpis">
         <Kpi label="A receber" amount={summary?.open_cents}><WalletCards size={20}/></Kpi>
@@ -142,7 +120,7 @@ export function FinanceWorkspace({clinic,data,write,canManage,canWrite}:{
           <h2>Parcelas</h2>
           <div className="toolbar-group">
             <input aria-label="Buscar cobrança" placeholder="Paciente ou cobrança" value={search} onChange={event=>{setSearch(event.target.value);setReceivablesPage(0);}}/>
-            <select aria-label="Situação da cobrança" value={filter} onChange={event=>{setFilter(event.target.value as Filter);setReceivablesPage(0);}}>
+            <select aria-label="Situação da cobrança" value={filter} onChange={event=>{setFilter(event.target.value as FinanceFilter);setReceivablesPage(0);}}>
               <option value="open">Em aberto</option><option value="overdue">Vencidas</option>
               <option value="paid">Pagas</option><option value="all">Todas</option>
             </select>
@@ -168,7 +146,19 @@ export function FinanceWorkspace({clinic,data,write,canManage,canWrite}:{
         <Pagination page={receivablesPage} more={installments.length>pageSize} pending={pending} change={setReceivablesPage}/>
       </section>
     </>}
+    {tab==='payables'&&<Payables clinicId={clinic.id} canManage={canManage} today={today} version={version}
+      onChange={()=>setVersion(x=>x+1)}/>}
     {tab==='cash'&&<>
+      <div className="finance-cash-date">
+        <label>Data do caixa<input type="date" required value={day} onChange={event=>{
+          if (!event.target.value||event.target.value===day) return;
+          setSummary(null);
+          setMovements([]);
+          setDay(event.target.value);
+          setCashPage(0);
+        }}/></label>
+      </div>
+      <CashForecast key={day} clinicId={clinic.id} day={day} version={version}/>
       <div className="finance-kpis">
         <Kpi label="Recebimentos" amount={summary?.received_cents}><Banknote size={20}/></Kpi>
         <Kpi label="Despesas e estornos" amount={summary ? summary.expense_cents+summary.refund_cents:undefined}><WalletCards size={20}/></Kpi>
@@ -178,11 +168,8 @@ export function FinanceWorkspace({clinic,data,write,canManage,canWrite}:{
         <div className="finance-panel-header">
           <h2>Movimentos do dia</h2>
           <div className="toolbar-group">
-            <input aria-label="Data do caixa" type="date" required max={today} value={day} onChange={event=>{
-              if (event.target.value) {setDay(event.target.value);setCashPage(0);}
-            }}/>
-            {canManage&&<Button onClick={()=>setDialog({kind:'expense'})} disabled={pending||Boolean(summary?.closing)}>Registrar despesa</Button>}
-            {canManage&&<Button variant="default" onClick={()=>setDialog({kind:'close'})} disabled={pending||!summary||Boolean(summary.closing)}>Fechar caixa</Button>}
+            {canManage&&<Button onClick={()=>setDialog({kind:'expense'})} disabled={cashUnavailable}>Registrar despesa</Button>}
+            {canManage&&<Button variant="default" onClick={()=>setDialog({kind:'close'})} disabled={cashUnavailable}>Fechar caixa</Button>}
           </div>
         </div>
         {summary?.closing && <p className="finance-closing">
@@ -195,7 +182,8 @@ export function FinanceWorkspace({clinic,data,write,canManage,canWrite}:{
         {movements.length ? <div className="table-scroll"><table><thead><tr>
           <th>Movimento</th><th>Meio</th><th>Valor</th><th>Registrado por</th><th>Ações</th>
         </tr></thead><tbody>{movements.slice(0,pageSize).map(row=><tr key={row.id}>
-          <td><strong>{movementLabels[row.kind]}</strong><small>{row.patient_name||row.description}</small>
+          <td><strong>{row.payable_id?'Pagamento de conta':movementLabels[row.kind]}</strong><small>{row.supplier||row.patient_name||row.description}</small>
+            {row.payable_title&&<small>{row.payable_title}</small>}
             {row.charge_title&&<small>{row.charge_title}</small>}</td>
           <td>{methodLabel(row.method)}</td><td>{brl(row.kind==='payment'?row.amount_cents:-row.amount_cents)}</td><td>{row.operator_name}</td>
           <td>{canManage&&row.kind==='payment'&&row.refundable_cents>0&&<Button onClick={()=>setDialog({kind:'refund',item:row})}>Registrar estorno</Button>}</td>
@@ -214,20 +202,6 @@ export function FinanceWorkspace({clinic,data,write,canManage,canWrite}:{
     {dialog&&dialog.kind!=='preferences'&&<FinanceForm dialog={dialog} data={data} timezone={timezone} day={day} today={today}
       expected={summary?.net_cents??0} submit={mutate} close={()=>setDialog(null)}/>}
   </>;
-}
-
-function Kpi({label,amount,children}:{label:string;amount?:number;children:ReactNode}) {
-  return <article className="card finance-kpi"><span className="tile-icon blue">{children}</span>
-    <div><span>{label}</span><strong>{amount===undefined?'—':brl(amount)}</strong></div>
-  </article>;
-}
-function Pagination({page,more,pending,change}:{page:number;more:boolean;pending:boolean;change:(page:number)=>void}) {
-  if (!page&&!more) return null;
-  return <div className="finance-pagination">
-    <Button aria-label="Página anterior" disabled={!page||pending} onClick={()=>change(page-1)}><ChevronLeft size={16}/></Button>
-    <span>Página {page+1}</span>
-    <Button aria-label="Próxima página" disabled={!more||pending} onClick={()=>change(page+1)}><ChevronRight size={16}/></Button>
-  </div>;
 }
 
 function FinanceForm({dialog,data,timezone,day,today,expected,submit,close}:{

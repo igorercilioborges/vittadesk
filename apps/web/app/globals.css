@@ -1274,3 +1274,16 @@ input[type='checkbox'] {
   .finance-kpis { grid-template-columns:1fr; }
   .finance-panel-header input:not([type="date"]) { min-width:0; width:100%; }
 }
+
+.finance-cash-date { display:flex; margin-bottom:16px; }
+.finance-cash-date label { display:grid; gap:5px; }
+.finance-forecast { margin-bottom:20px; }
+.finance-forecast > p { margin:4px 0 12px; }
+.finance-forecast-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.finance-forecast-header { display:flex; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-bottom:12px; }
+.finance-forecast-header > div:last-child { text-align:right; }
+.finance-forecast-header h3 { font-size:14px; font-weight:600; }
+.finance-forecast-header strong { display:block; font-size:20px; }
+@media (max-width:850px) {
+  .finance-forecast-grid { grid-template-columns:minmax(0,1fr); }
+}
